@@ -1,0 +1,627 @@
+openapi: 3.0.3
+info:
+  title: Job Tracker API
+  description: REST API for tracking job applications, companies, interview rounds, and analytics.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8000
+    description: Local development
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+        username:
+          type: string
+        role:
+          type: string
+          example: user
+
+    AuthResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+
+    Company:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        website:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+
+    CompanyInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        website:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+
+    InterviewRound:
+      type: object
+      properties:
+        id:
+          type: integer
+        application_id:
+          type: integer
+        round_type:
+          type: string
+        scheduled_at:
+          type: string
+          format: date-time
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        outcome:
+          type: string
+
+    InterviewRoundInput:
+      type: object
+      properties:
+        round_type:
+          type: string
+          example: Phone Screen
+        scheduled_at:
+          type: string
+          description: ISO datetime string, for example 2026-06-30T15:30:00
+        notes:
+          type: string
+          nullable: true
+        outcome:
+          type: string
+          example: Pending
+
+    Application:
+      type: object
+      properties:
+        id:
+          type: integer
+        company_name:
+          type: string
+        company_id:
+          type: integer
+          nullable: true
+        role_title:
+          type: string
+        jd_url:
+          type: string
+          nullable: true
+        source:
+          type: string
+        stage:
+          type: string
+        date_applied:
+          type: string
+        follow_up_date:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        is_cold:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        interview_rounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterviewRound'
+
+    ApplicationInput:
+      type: object
+      required: [company_name, role_title]
+      properties:
+        company_name:
+          type: string
+        company_id:
+          type: integer
+          nullable: true
+        role_title:
+          type: string
+        jd_url:
+          type: string
+          nullable: true
+        source:
+          type: string
+          example: LinkedIn
+        stage:
+          type: string
+          example: Applied
+        date_applied:
+          type: string
+          description: Date string in YYYY-MM-DD format
+        follow_up_date:
+          type: string
+          nullable: true
+          description: Date string in YYYY-MM-DD format
+        notes:
+          type: string
+          nullable: true
+
+    AnalyticsResponse:
+      type: object
+      properties:
+        total:
+          type: integer
+        funnel:
+          type: object
+          additionalProperties:
+            type: integer
+        source_breakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              source:
+                type: string
+              total:
+                type: integer
+              response_rate:
+                type: number
+              offer_rate:
+                type: number
+        cold_applications:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              company_name:
+                type: string
+              role_title:
+                type: string
+              stage:
+                type: string
+              days_cold:
+                type: integer
+
+paths:
+  /apiregister:
+    post:
+      tags: [Auth]
+      summary: Register a new user account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  example: demo@jobtracker.local
+                password:
+                  type: string
+                  example: demo123
+                username:
+                  type: string
+                  example: demo
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /apilogin:
+    post:
+      tags: [Auth]
+      summary: Login and receive JWT tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                password:
+                  type: string
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh an access token
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+
+  /api/applications:
+    get:
+      tags: [Applications]
+      summary: List applications for the current user
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: stage
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: source
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Application list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Application'
+
+    post:
+      tags: [Applications]
+      summary: Log a new job application
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationInput'
+      responses:
+        '201':
+          description: Application logged
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  id:
+                    type: integer
+
+  /api/applications/{application_id}:
+    get:
+      tags: [Applications]
+      summary: Get one application
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Application detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        '404':
+          description: Application not found
+
+    put:
+      tags: [Applications]
+      summary: Update an application
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationInput'
+      responses:
+        '200':
+          description: Application updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+
+    delete:
+      tags: [Applications]
+      summary: Delete an application
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Application deleted
+
+  /api/companies:
+    get:
+      tags: [Companies]
+      summary: List companies
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Company list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Company'
+
+    post:
+      tags: [Companies]
+      summary: Create a company record
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyInput'
+      responses:
+        '201':
+          description: Company created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+
+  /api/companies/{company_id}:
+    get:
+      tags: [Companies]
+      summary: Get a company
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: company_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Company detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+
+    put:
+      tags: [Companies]
+      summary: Update a company
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: company_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyInput'
+      responses:
+        '200':
+          description: Company updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Company'
+
+    delete:
+      tags: [Companies]
+      summary: Delete a company
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: company_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Company deleted
+
+  /api/applications/{application_id}/interviews:
+    post:
+      tags: [Interviews]
+      summary: Add an interview round to an application
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InterviewRoundInput'
+      responses:
+        '201':
+          description: Interview round created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterviewRound'
+
+  /api/applications/{application_id}/interviews/{round_id}:
+    put:
+      tags: [Interviews]
+      summary: Update an interview round
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: round_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InterviewRoundInput'
+      responses:
+        '200':
+          description: Interview round updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InterviewRound'
+
+    delete:
+      tags: [Interviews]
+      summary: Delete an interview round
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: application_id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: round_id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Interview round deleted
+
+  /api/analytics:
+    get:
+      tags: [Analytics]
+      summary: Get application funnel and cold-app analytics
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Analytics data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsResponse'
+
+  /api/scrape:
+    post:
+      tags: [Scraper]
+      summary: Scrape a job description page
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  example: https://jobs.example.com/posting/123
+      responses:
+        '200':
+          description: Scrape result
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: Missing url
