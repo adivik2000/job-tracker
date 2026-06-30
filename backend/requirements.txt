@@ -1,0 +1,12 @@
+flask
+flask-restful
+bcrypt
+flask-sqlalchemy
+flask-security-too
+flask-jwt-extended
+flask-cors
+flask-mail
+celery[redis]
+redis
+requests
+beautifulsoup4
